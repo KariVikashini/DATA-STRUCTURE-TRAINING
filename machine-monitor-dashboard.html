@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Machine Monitor Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* Custom styles for better visual appeal */
+        .status-indicator {
+            transition: all 0.3s ease;
+        }
+        .sidebar-button {
+            transition: all 0.2s ease;
+        }
+        .sidebar-button:hover {
+            transform: translateX(4px);
+        }
+        .sidebar-button.active {
+            background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+            transform: translateX(4px);
+        }
+        .chart-container {
+            position: relative;
+            height: 300px;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans">
+    <!-- Header -->
+    <header class="bg-gradient-to-r from-blue-600 to-blue-800 text-white shadow-lg">
+        <div class="container mx-auto px-6 py-4">
+            <h1 class="text-3xl font-bold">Machine Monitor</h1>
+        </div>
+    </header>
+
+    <div class="flex min-h-screen">
+        <!-- Sidebar -->
+        <aside class="w-64 bg-white shadow-lg">
+            <div class="p-6">
+                <h2 class="text-xl font-semibold text-gray-800 mb-6">Machines</h2>
+                <nav class="space-y-3">
+                    <button 
+                        id="btn-3d-printer" 
+                        class="sidebar-button w-full text-left px-4 py-3 rounded-lg bg-blue-500 text-white font-medium active"
+                        onclick="selectMachine('3d-printer', '3D Printer')">
+                        🖨️ 3D Printer
+                    </button>
+                    <button 
+                        id="btn-cnc-mill" 
+                        class="sidebar-button w-full text-left px-4 py-3 rounded-lg bg-gray-200 text-gray-700 font-medium hover:bg-gray-300"
+                        onclick="selectMachine('cnc-mill', 'CNC Mill')">
+                        ⚙️ CNC Mill
+                    </button>
+                    <button 
+                        id="btn-air-compressor" 
+                        class="sidebar-button w-full text-left px-4 py-3 rounded-lg bg-gray-200 text-gray-700 font-medium hover:bg-gray-300"
+                        onclick="selectMachine('air-compressor', 'Air Compressor')">
+                        🔧 Air Compressor
+                    </button>
+                </nav>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="flex-1 p-6">
+            <!-- Top Section - Status Panel -->
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-2xl font-bold text-gray-800" id="machine-title">3D Printer Status</h2>
+                    <button 
+                        id="refresh-btn"
+                        class="bg-blue-500 hover:bg-blue-600 text-white px-6 py-2 rounded-lg font-medium transition-colors"
+                        onclick="refreshCurrentStatus()">
+                        Current Status
+                    </button>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <div class="flex items-center space-x-2">
+                        <div id="status-indicator" class="status-indicator w-4 h-4 rounded-full bg-green-500"></div>
+                        <span id="status-text" class="text-lg font-medium text-gray-700">Normal</span>
+                    </div>
+                    <div class="text-sm text-gray-500" id="last-updated">
+                        Last updated: <span id="timestamp">--</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bottom Section - Two Column Panel -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- Left Column - Historical Chart -->
+                <div class="bg-white rounded-lg shadow-lg p-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-xl font-bold text-gray-800">Historical Data (60 min)</h3>
+                        <select id="sensor-filter" class="border border-gray-300 rounded-md px-3 py-1 text-sm" onchange="updateChart()">
+                            <option value="all">All Sensors</option>
+                            <option value="temperature">Temperature</option>
+                            <option value="vibration">Vibration</option>
+                            <option value="current">Current</option>
+                        </select>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="historical-chart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Right Column - Sensor Analysis -->
+                <div class="bg-white rounded-lg shadow-lg p-6">
+                    <h3 class="text-xl font-bold text-gray-800 mb-4">Sensor Analysis</h3>
+                    <div class="space-y-4" id="sensor-analysis">
+                        <!-- Sensor data will be populated here -->
+                    </div>
+                    
+                    <!-- Rule Engine Info -->
+                    <div class="mt-6 p-4 bg-gray-50 rounded-lg">
+                        <h4 class="font-semibold text-gray-800 mb-2">Safety Thresholds</h4>
+                        <div class="text-sm text-gray-600 space-y-1">
+                            <div><strong>Temperature:</strong> Normal: 20-70°C, Warning: 70-85°C, Critical: >85°C</div>
+                            <div><strong>Vibration:</strong> Normal: 0-5 mm/s, Warning: 5-10 mm/s, Critical: >10 mm/s</div>
+                            <div><strong>Current:</strong> Normal: 0-10 A, Warning: 10-15 A, Critical: >15 A</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // Global variables
+        let currentMachine = '3d-printer';
+        let currentMachineTitle = '3D Printer';
+        let historicalChart = null;
+        let sensorData = [];
+
+        // Simulated database structure
+        class DatabaseSimulator {
+            constructor() {
+                this.data = [];
+                this.generateInitialData();
+                this.startDataGeneration();
+            }
+
+            generateInitialData() {
+                const machines = ['3d-printer', 'cnc-mill', 'air-compressor'];
+                const sensors = ['temperature', 'vibration', 'current'];
+                const now = new Date();
+                
+                // Generate 60 minutes of historical data
+                for (let i = 60; i >= 0; i--) {
+                    const timestamp = new Date(now.getTime() - i * 60000); // 1 minute intervals
+                    
+                    machines.forEach(machineId => {
+                        sensors.forEach(sensorType => {
+                            this.data.push({
+                                timestamp: timestamp,
+                                machine_id: machineId,
+                                sensor_type: sensorType,
+                                sensor_value: this.generateSensorValue(sensorType, machineId)
+                            });
+                        });
+                    });
+                }
+            }
+
+            generateSensorValue(sensorType, machineId) {
+                let baseValue, variance, offset = 0;
+                
+                // Add machine-specific characteristics
+                if (machineId === 'cnc-mill') offset = 5; // CNC tends to run hotter/more vibration
+                if (machineId === 'air-compressor') offset = 3; // Moderate offset
+                
+                switch (sensorType) {
+                    case 'temperature':
+                        baseValue = 45 + offset;
+                        variance = 15;
+                        break;
+                    case 'vibration':
+                        baseValue = 3 + offset * 0.5;
+                        variance = 2;
+                        break;
+                    case 'current':
+                        baseValue = 7 + offset * 0.8;
+                        variance = 3;
+                        break;
+                }
+                
+                // Add some randomness with occasional spikes
+                let value = baseValue + (Math.random() - 0.5) * variance;
+                
+                // Occasional spikes for more realistic data
+                if (Math.random() < 0.05) {
+                    value += variance * (Math.random() * 2);
+                }
+                
+                return Math.max(0, Math.round(value * 10) / 10);
+            }
+
+            startDataGeneration() {
+                // Generate new data every 5 seconds
+                setInterval(() => {
+                    const now = new Date();
+                    const machines = ['3d-printer', 'cnc-mill', 'air-compressor'];
+                    const sensors = ['temperature', 'vibration', 'current'];
+                    
+                    machines.forEach(machineId => {
+                        sensors.forEach(sensorType => {
+                            this.data.push({
+                                timestamp: now,
+                                machine_id: machineId,
+                                sensor_type: sensorType,
+                                sensor_value: this.generateSensorValue(sensorType, machineId)
+                            });
+                        });
+                    });
+                    
+                    // Keep only last 2 hours of data to prevent memory issues
+                    const twoHoursAgo = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+                    this.data = this.data.filter(record => record.timestamp > twoHoursAgo);
+                }, 5000);
+            }
+
+            query(machineId, startTime, endTime) {
+                return this.data.filter(record => 
+                    record.machine_id === machineId &&
+                    record.timestamp >= startTime &&
+                    record.timestamp <= endTime
+                );
+            }
+
+            getCurrentData(machineId) {
+                const now = new Date();
+                const thirtySecondsAgo = new Date(now.getTime() - 30000);
+                return this.query(machineId, thirtySecondsAgo, now);
+            }
+
+            getHistoricalData(machineId, minutes = 60) {
+                const now = new Date();
+                const startTime = new Date(now.getTime() - minutes * 60000);
+                return this.query(machineId, startTime, now);
+            }
+        }
+
+        // Rule Engine
+        class RuleEngine {
+            static evaluateTemperature(value) {
+                if (value <= 70) return { status: 'normal', color: 'green' };
+                if (value <= 85) return { status: 'warning', color: 'amber' };
+                return { status: 'critical', color: 'red' };
+            }
+
+            static evaluateVibration(value) {
+                if (value <= 5) return { status: 'normal', color: 'green' };
+                if (value <= 10) return { status: 'warning', color: 'amber' };
+                return { status: 'critical', color: 'red' };
+            }
+
+            static evaluateCurrent(value) {
+                if (value <= 10) return { status: 'normal', color: 'green' };
+                if (value <= 15) return { status: 'warning', color: 'amber' };
+                return { status: 'critical', color: 'red' };
+            }
+
+            static evaluateOverallStatus(sensorStatuses) {
+                if (sensorStatuses.some(s => s.status === 'critical')) return { status: 'critical', color: 'red' };
+                if (sensorStatuses.some(s => s.status === 'warning')) return { status: 'warning', color: 'amber' };
+                return { status: 'normal', color: 'green' };
+            }
+
+            static getSensorEvaluation(sensorType, value) {
+                switch (sensorType) {
+                    case 'temperature': return this.evaluateTemperature(value);
+                    case 'vibration': return this.evaluateVibration(value);
+                    case 'current': return this.evaluateCurrent(value);
+                    default: return { status: 'unknown', color: 'gray' };
+                }
+            }
+        }
+
+        // Initialize database
+        const db = new DatabaseSimulator();
+
+        // Machine selection function
+        function selectMachine(machineId, machineTitle) {
+            currentMachine = machineId;
+            currentMachineTitle = machineTitle;
+            
+            // Update sidebar button states
+            document.querySelectorAll('.sidebar-button').forEach(btn => {
+                btn.classList.remove('active', 'bg-blue-500', 'text-white');
+                btn.classList.add('bg-gray-200', 'text-gray-700', 'hover:bg-gray-300');
+            });
+            
+            const activeBtn = document.getElementById(`btn-${machineId}`);
+            activeBtn.classList.add('active', 'bg-blue-500', 'text-white');
+            activeBtn.classList.remove('bg-gray-200', 'text-gray-700', 'hover:bg-gray-300');
+            
+            // Update machine title
+            document.getElementById('machine-title').textContent = `${machineTitle} Status`;
+            
+            // Refresh data for new machine
+            refreshCurrentStatus();
+            updateChart();
+        }
+
+        // Refresh current status
+        function refreshCurrentStatus() {
+            const currentData = db.getCurrentData(currentMachine);
+            const timestamp = new Date().toLocaleTimeString();
+            
+            // Group data by sensor type and get latest values
+            const latestSensorData = {};
+            const sensorTypes = ['temperature', 'vibration', 'current'];
+            
+            sensorTypes.forEach(sensorType => {
+                const sensorRecords = currentData.filter(record => record.sensor_type === sensorType);
+                if (sensorRecords.length > 0) {
+                    // Get the most recent value
+                    const latest = sensorRecords.reduce((prev, current) => 
+                        prev.timestamp > current.timestamp ? prev : current
+                    );
+                    latestSensorData[sensorType] = latest.sensor_value;
+                }
+            });
+            
+            // Evaluate each sensor
+            const sensorEvaluations = [];
+            const sensorAnalysisHTML = [];
+            
+            Object.entries(latestSensorData).forEach(([sensorType, value]) => {
+                const evaluation = RuleEngine.getSensorEvaluation(sensorType, value);
+                sensorEvaluations.push(evaluation);
+                
+                const unit = sensorType === 'temperature' ? '°C' : 
+                           sensorType === 'vibration' ? ' mm/s' : ' A';
+                
+                const colorClass = evaluation.color === 'green' ? 'text-green-600' :
+                                 evaluation.color === 'amber' ? 'text-yellow-600' : 'text-red-600';
+                
+                const bgClass = evaluation.color === 'green' ? 'bg-green-100' :
+                              evaluation.color === 'amber' ? 'bg-yellow-100' : 'bg-red-100';
+                
+                sensorAnalysisHTML.push(`
+                    <div class="flex items-center justify-between p-3 ${bgClass} rounded-lg">
+                        <div>
+                            <div class="font-medium text-gray-800 capitalize">${sensorType}</div>
+                            <div class="text-sm text-gray-600">${value}${unit}</div>
+                        </div>
+                        <div class="text-right">
+                            <div class="${colorClass} font-semibold capitalize">${evaluation.status}</div>
+                        </div>
+                    </div>
+                `);
+            });
+            
+            // Update overall status
+            const overallStatus = RuleEngine.evaluateOverallStatus(sensorEvaluations);
+            const statusIndicator = document.getElementById('status-indicator');
+            const statusText = document.getElementById('status-text');
+            
+            statusIndicator.className = `status-indicator w-4 h-4 rounded-full ${
+                overallStatus.color === 'green' ? 'bg-green-500' :
+                overallStatus.color === 'amber' ? 'bg-yellow-500' : 'bg-red-500'
+            }`;
+            
+            statusText.textContent = overallStatus.status.charAt(0).toUpperCase() + overallStatus.status.slice(1);
+            statusText.className = `text-lg font-medium ${
+                overallStatus.color === 'green' ? 'text-green-600' :
+                overallStatus.color === 'amber' ? 'text-yellow-600' : 'text-red-600'
+            }`;
+            
+            // Update timestamp
+            document.getElementById('timestamp').textContent = timestamp;
+            
+            // Update sensor analysis panel
+            document.getElementById('sensor-analysis').innerHTML = sensorAnalysisHTML.join('');
+        }
+
+        // Initialize and update chart
+        function initChart() {
+            const ctx = document.getElementById('historical-chart').getContext('2d');
+            historicalChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: []
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: {
+                            type: 'time',
+                            time: {
+                                unit: 'minute',
+                                displayFormats: {
+                                    minute: 'HH:mm'
+                                }
+                            },
+                            title: {
+                                display: true,
+                                text: 'Time'
+                            }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Value'
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top'
+                        }
+                    },
+                    elements: {
+                        point: {
+                            radius: 2
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateChart() {
+            const sensorFilter = document.getElementById('sensor-filter').value;
+            const historicalData = db.getHistoricalData(currentMachine, 60);
+            
+            // Group data by sensor type
+            const sensorTypes = sensorFilter === 'all' ? 
+                ['temperature', 'vibration', 'current'] : [sensorFilter];
+            
+            const datasets = [];
+            const colors = {
+                temperature: '#ef4444',
+                vibration: '#3b82f6',
+                current: '#10b981'
+            };
+            
+            sensorTypes.forEach(sensorType => {
+                const sensorRecords = historicalData
+                    .filter(record => record.sensor_type === sensorType)
+                    .sort((a, b) => a.timestamp - b.timestamp);
+                
+                if (sensorRecords.length > 0) {
+                    datasets.push({
+                        label: sensorType.charAt(0).toUpperCase() + sensorType.slice(1),
+                        data: sensorRecords.map(record => ({
+                            x: record.timestamp,
+                            y: record.sensor_value
+                        })),
+                        borderColor: colors[sensorType],
+                        backgroundColor: colors[sensorType] + '20',
+                        tension: 0.1,
+                        fill: false
+                    });
+                }
+            });
+            
+            historicalChart.data.datasets = datasets;
+            historicalChart.update();
+        }
+
+        // Initialize the application
+        document.addEventListener('DOMContentLoaded', function() {
+            initChart();
+            refreshCurrentStatus();
+            updateChart();
+            
+            // Auto-refresh every 30 seconds
+            setInterval(() => {
+                refreshCurrentStatus();
+                updateChart();
+            }, 30000);
+        });
+    </script>
+</body>
+</html>
